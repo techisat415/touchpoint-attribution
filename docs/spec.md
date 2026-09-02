@@ -10,12 +10,18 @@ Last-click (last-touch) attribution assigns 100% of conversion credit to the fin
 ---
 
 ## 2. Journey Definition
-- **Unit of Sequence**: Ordered sequence of qualifying touchpoints per user (`uid`), sorted by `timestamp` ascending (with deterministic tie-breaking on event attributes).
-- **Touchpoint State**: Primary channel proxy is `campaign` mapped to the top-$K$ campaigns by volume (`[K TBD in Phase 2]`) plus `OTHER_CAMPAIGN`, evaluated primarily on click events (`click = 1`), with an all-impression (`click in {0, 1}`) sensitivity variant.
-- **Converting Journeys**: For each distinct `conversion_id != -1`, the journey consists of all qualifying user touchpoints occurring strictly before or at `conversion_timestamp` and within the lookback conversion window $W$:
-  $$\text{conversion\_timestamp} - W \le \text{timestamp} \le \text{conversion\_timestamp}$$
-  The sequence terminates in the absorbing state **`Conversion`**. Touchpoints occurring after `conversion_timestamp` belong to subsequent journeys if further events occur.
-- **Non-Converting Journeys (`Null` State)**: Users (or post-conversion event sequences) with no conversion within window $W$ are segmented into non-converting journeys ending in the absorbing state **`Null`**. Including non-converting paths is required so Markov transition probabilities $P(\text{Conversion} \mid \text{state})$ and $P(\text{Null} \mid \text{state})$ reflect observed conversion rates across paths. (Inactivity gap segmentation for multi-week non-converters will be evaluated in Phase 2 against the 30-day window.)
+- **Unit of Sequence**: Ordered sequence of qualifying touchpoints per user (`uid`), sorted by `timestamp` ascending (with deterministic tie-breaking).
+- **Touchpoint State & Consecutive Deduplication**:
+  - Primary channel proxy is `campaign` mapped to the top-$K$ campaigns by volume (`[K TBD in Phase 2]`) plus `OTHER_CAMPAIGN`, evaluated primarily on click events (`click = 1`), with an all-impression (`click in {0, 1}`) sensitivity variant.
+  - **Consecutive self-loops**: In the primary Markov pipeline, consecutive identical campaigns are collapsed (`A -> A -> B` becomes `A -> B`) so transition probabilities measure cross-campaign movement rather than repeat-click loops. Full uncollapsed timestamps and counts are preserved for heuristic attribution (Linear and Time-Decay), and uncollapsed Markov sequences are tested as a Phase 5 sensitivity check.
+- **Converting Journeys (Non-Overlapping Boundaries)**:
+  - A user (`uid`) can have multiple distinct conversions (`conversion_id != -1`) over the 30-day window. To prevent double-counting early touchpoints across overlapping lookback windows, converting journeys are bounded strictly by the preceding conversion:
+    $$\max\!\big(t^{(k)} - W,\ t^{(k-1)}\big) < \text{timestamp} \le t^{(k)} \quad (\text{and } \ge t^{(1)} - W \text{ for } k = 1)$$
+    where $t^{(k)}$ is the `conversion_timestamp` of conversion $k$ (with deterministic `conversion_id` tie-breaking if two conversions share a timestamp). Each sequence terminates in the absorbing state **`Conversion`**.
+- **Zero-Touch & `attribution == 0` Conversions**:
+  - Rows with `conversion = 1` and `attribution = 0` that *do* have $\ge 1$ qualifying click inside the window are **retained** so attribution is not pre-filtered by Criteo's legacy last-click flag.
+  - Journeys must contain **$\ge 1$ qualifying touchpoint** inside the window to enter attribution modeling. Conversions with zero qualifying clicks in the window (e.g., view-through-only conversions under the click-only spec) are logged explicitly in the Phase 2 SQL reconciliation funnel and excluded from click-only attribution (preventing empty-path `NaN` division in Last-Touch/Linear baselines), while appearing in the all-impression sensitivity run.
+- **Non-Converting Journeys (`Null` State)**: Touchpoint sequences with no conversion within window $W$ (including post-conversion events that do not lead to a subsequent conversion) terminate in the absorbing state **`Null`**. Including non-converting paths is required so Markov transition probabilities reflect observed conversion vs. drop-off rates.
 
 ---
 
@@ -34,9 +40,17 @@ Last-click (last-touch) attribution assigns 100% of conversion credit to the fin
 ## 4. Models & Comparison Metrics
 
 ### Attribution Methods Compared
-1. **Heuristics**: Last-Touch, First-Touch, Linear (uniform split across path touchpoints), and Time-Decay (exponential decay with default half-life `7` days; sensitivity across `1, 3, 7, 14` days).
-2. **First-Order Markov Chain**: Absorbing states `Conversion` and `Null`; channel credit computed via **removal effect** (reroute all incoming transitions to channel $c$ into `Null`, recompute absorption probability into `Conversion`, and normalize removal effects across channels so shares sum to 1).
-3. **Second-Order Markov Chain**: States encode `(prev_channel, curr_channel)` pairs with explicit sparsity backoff—context pairs below a minimum observation threshold $m_{\min}$ back off to first-order transitions (`[m_min default and backoff fraction TBD in Phase 4/5]`).
+1. **Heuristics**: Last-Touch, First-Touch, Linear (uniform split across path touchpoints), and Time-Decay (exponential decay with default half-life `7` days; sensitivity across `1, 3, 7, 14` days), computed on full uncollapsed touchpoint timestamps/counts.
+2. **First-Order Markov Chain (Exact Fundamental Matrix Solver)**:
+   - Absorbing states `Conversion` and `Null`, with transient states `Start` and the $K+1$ channel states.
+   - Solved analytically via the absorbing Markov fundamental matrix rather than Monte Carlo random walks:
+     $$N = (I - Q)^{-1}, \qquad B = N R$$
+     where $Q$ is the transient-to-transient transition matrix and $R$ is the transient-to-absorbing matrix (`Conversion`, `Null`), evaluated via exact linear-system solve (`numpy.linalg.solve`).
+   - Channel removal effect for channel $c$ zeros column $c$ of $Q$ (rerouting all incoming transition mass into $c$ to `Null`), recomputes baseline conversion probability from `Start` ($B_{-c}[\text{Start}, \text{Conversion}]$), and normalizes $1 - P_{-c}(\text{Conv}) / P_{\text{base}}(\text{Conv})$ across channels.
+3. **Second-Order Markov Chain (With Explicit Sparsity Backoff)**:
+   - Transient states encode `Start`, initial states `(__START__, c_1)`, and context pairs `(prev_campaign, curr_campaign)`.
+   - Context pairs with observation count below threshold $m_{\min}$ back off to the 1st-order transition distribution of `curr_campaign`; the fraction of transitions, paths, and conversions using backoff is reported explicitly (`[m_min default and backoff fraction TBD in Phase 4/5]`).
+   - **Campaign removal**: Removing campaign $c$ zeros all columns of $Q$ where `curr_campaign == c` (covering `(__START__, c)` and every `(prev, c)` context), routing all incoming transitions to $c$ into `Null` before solving $(I - Q_{-c})^{-1} R$.
 
 ### Up-Front Comparison Metrics
 | Metric | Definition | Uncertainty / Comparison |

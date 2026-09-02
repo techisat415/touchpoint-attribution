@@ -76,4 +76,7 @@ In the Criteo schema, `campaign` is the closest structural proxy for marketing c
 ## 3. Data Hygiene Checks Planned for Phase 2
 - Exact counts of raw rows, unique `uid`, unique `campaign`, clicks, `conversion = 1` rows, unique `conversion_id`, and `attribution = 1` rows (`[TBD in Phase 2]`).
 - Exact min/max of `timestamp` and `conversion_timestamp` to verify the 30-day boundary and inspect any `conversion_timestamp < timestamp` anomalies or `conversion_id` multi-user collisions.
+- **Multi-conversion boundary check**: Audit users with $> 1$ distinct `conversion_id != -1` (including any same-timestamp ties) and assert that non-overlapping boundaries (`timestamp > prev_conversion_timestamp`) prevent any touchpoint from being assigned to multiple conversions.
+- **Zero-touch & `attribution == 0` accounting**: Track exact counts of `conversion_id`s with $\ge 1$ click vs. $0$ clicks inside the lookback window (view-through/unattributed conversions), ensuring zero-touch conversions are explicitly logged in the row-drop reconciliation funnel and never reach heuristic baselines as empty paths.
+- **Consecutive self-loop accounting**: Measure the fraction of consecutive duplicate campaign transitions (`A -> A`) removed by primary Markov collapsing (`A -> A -> B` $\to$ `A -> B`), while verifying uncollapsed touchpoint timestamps/counts remain intact for Linear and Time-Decay heuristics.
 - Deduplication audit (exact duplicate rows or identical `(uid, timestamp, campaign, click)` collisions) and a step-by-step row-drop reconciliation funnel.
