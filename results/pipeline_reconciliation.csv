@@ -1,0 +1,2 @@
+raw_rows,domain_valid_rows,deduped_rows,qualifying_touchpoints,all_journey_events,censored_journey_events,final_journey_events,all_journeys,censored_journeys,censored_converting_journeys,censored_null_journeys,final_journeys,final_converting_journeys,final_null_journeys,total_distinct_conversions,zero_touch_or_out_of_window_conversions
+16468027,16468027,16468027,5947563,5947563,3563910.0,2383653.0,3174152,1579516.0,175969.0,1403547.0,1594636.0,201790.0,1392846.0,438730,60971

@@ -1,0 +1,12 @@
+check_name,violation_count
+collapsed_path_no_consecutive_duplicates,0.0
+exactly_one_terminal_state_per_journey,0.0
+no_duplicate_exact_rows_in_deduped,0.0
+no_duplicate_raw_row_id_in_journeys,0.0
+no_empty_journeys,0.0
+reconciliation_conversions_plus_zerotouch,0.0
+reconciliation_final_plus_censored_events,0.0
+reconciliation_funnel_monotone,0.0
+reconciliation_touchpoints_equal_all_journey_events,0.0
+time_to_conversion_within_window,0.0
+timestamps_monotone_within_journey,0.0

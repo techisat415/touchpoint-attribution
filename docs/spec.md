@@ -30,9 +30,8 @@ Last-click (last-touch) attribution assigns 100% of conversion credit to the fin
   - *Justification*: The Criteo dataset covers a 30-day sample (`T_max` $\approx$ 30 days). A 14-day lookback captures multi-session display consideration cycles without stretching back to stale impressions, while leaving sufficient uncensored follow-up inside a 30-day dataset.
   - *Sensitivity*: All pipeline and attribution outputs will be re-run under **$W \in \{7\text{ days}, 14\text{ days}, 30\text{ days}\}$** to measure which channel shares and rank conclusions are robust vs. window-sensitive.
 - **Right-Censoring (End-of-Window Handling)**:
-  - Non-converting touchpoints occurring near the end of the dataset (`timestamp > T_max - W`) have an incomplete $W$-day observation horizon—they might have converted after $T_{\max}$. Labeling them `Null` would downward-bias late-window conversion probabilities.
-  - *Primary rule*: Exclude right-censored non-converting journeys whose final/index touchpoint falls inside `(T_max - W, T_max]`, ensuring every included journey has a full $W$-day follow-up window (or for $W = 30$ days, document the inherent horizon limit).
-  - *Sensitivity*: Compare against retaining censored tail journeys as `Null` in Phase 5.
+  - Because Criteo stops logging new impressions/clicks at $T_{\max}$ (~30.9 days) while following conversions up to 30 days post-impression, journeys whose final touchpoint falls in `(T_max - W, T_max]` lack a complete post-touch impression observation window. Crucially, dropping only tail `Null` journeys while retaining tail `Conversion` journeys would asymmetrically inflate conversion rates.
+  - *Primary rule*: Apply right-censoring **symmetrically**—exclude both `Conversion` and `Null` journeys whose `last_touch_ts > T_max - W` when `exclude_censored = true` (leaving a clean, uncensored cohort), and test `exclude_censored = false` (using Criteo's full 30-day post-impression conversion follow-up, also required for $W = 30\text{d}$) in Phase 5 sensitivity.
 - **Left-Censoring**: Events prior to `timestamp = 0` are unobserved (confirmed by `time_since_last_click >= 0` on early rows); early journeys may therefore have truncated prefixes.
 
 ---

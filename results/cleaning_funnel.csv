@@ -1,0 +1,5 @@
+step_order,stage_name,row_count,unique_users,rows_dropped_at_step,drop_rate_from_prev
+1,01_raw_events,16468027,6142256,0,0.0
+2,02_domain_valid_events,16468027,6142256,0,0.0
+3,03_exact_deduped_events,16468027,6142256,0,0.0
+4,04_qualifying_touchpoints,5947563,2813528,10520464,0.6388417993242299

@@ -1,0 +1,49 @@
+{
+  "config": {
+    "window_days": 14,
+    "conversion_window_sec": 1209600,
+    "top_k_campaigns": 20,
+    "touchpoint_mode": "click_only",
+    "exclude_censored": true
+  },
+  "reconciliation": {
+    "raw_rows": 16468027,
+    "domain_valid_rows": 16468027,
+    "deduped_rows": 16468027,
+    "qualifying_touchpoints": 5947563,
+    "all_journey_events": 5947563,
+    "censored_journey_events": 3563910,
+    "final_journey_events": 2383653,
+    "all_journeys": 3174152,
+    "censored_journeys": 1579516,
+    "censored_converting_journeys": 175969,
+    "censored_null_journeys": 1403547,
+    "final_journeys": 1594636,
+    "final_converting_journeys": 201790,
+    "final_null_journeys": 1392846,
+    "total_distinct_conversions": 438730,
+    "zero_touch_or_out_of_window_conversions": 60971
+  },
+  "journey_metrics": {
+    "total_journeys": 1594636.0,
+    "total_journey_users": 1523152.0,
+    "converting_journeys": 201790.0,
+    "null_journeys": 1392846.0,
+    "journey_conversion_rate": 0.12654298535841407,
+    "mean_len_raw": 1.494794423304127,
+    "median_len_raw": 1.0,
+    "p90_len_raw": 3.0,
+    "mean_len_collapsed": 1.0373796904121066,
+    "median_len_collapsed": 1.0,
+    "p90_len_collapsed": 1.0,
+    "conv_multi_touch_raw": 64673.0,
+    "conv_multi_channel_collapsed": 8573.0,
+    "conv_any_attributed": 120200.0,
+    "ttc_first_median_sec": 84740.5,
+    "ttc_first_p90_sec": 847517.3000000002,
+    "ttc_last_median_sec": 4594.5,
+    "ttc_last_p90_sec": 605008.0,
+    "converting_users": 161181.0,
+    "user_conversion_rate": 0.10582069287897727
+  }
+}
