@@ -48,7 +48,7 @@ Last-click (last-touch) attribution assigns 100% of conversion credit to the fin
    - Channel removal effect for channel $c$ zeros column $c$ of $Q$ (rerouting all incoming transition mass into $c$ to `Null`), recomputes baseline conversion probability from `Start` ($B_{-c}[\text{Start}, \text{Conversion}]$), and normalizes $1 - P_{-c}(\text{Conv}) / P_{\text{base}}(\text{Conv})$ across channels.
 3. **Second-Order Markov Chain (With Explicit Sparsity Backoff)**:
    - Transient states encode `Start`, initial states `(__START__, c_1)`, and context pairs `(prev_campaign, curr_campaign)`.
-   - Context pairs with observation count below threshold $m_{\min}$ back off to the 1st-order transition distribution of `curr_campaign`; the fraction of transitions, paths, and conversions using backoff is reported explicitly (`[m_min default and backoff fraction TBD in Phase 4/5]`).
+   - Context pairs with observation count below threshold $m_{\min}$ back off to the 1st-order transition distribution of `curr_campaign`; the implementation default is `m_min = 50`, and Phase 5 tests threshold sensitivity. The fraction of transitions, paths, and conversions using backoff is reported explicitly.
    - **Campaign removal**: Removing campaign $c$ zeros all columns of $Q$ where `curr_campaign == c` (covering `(__START__, c)` and every `(prev, c)` context), routing all incoming transitions to $c$ into `Null` before solving $(I - Q_{-c})^{-1} R$.
 
 ### Up-Front Comparison Metrics
