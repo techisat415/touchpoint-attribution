@@ -1,0 +1,4 @@
+sensitivity,window_days,exclude_censored,journeys,converting_journeys,users
+7d_censored_excluded,7,True,2639941,256362,2256075
+30d_censored_included,30,False,3012158,435797,2813528
+14d_censored_included,14,False,3174152,377759,2813528

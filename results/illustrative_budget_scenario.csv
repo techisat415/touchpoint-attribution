@@ -1,0 +1,4 @@
+source_channel,destination_channel,reallocated_budget_fraction,assumed_true_effect_fraction,last_touch_credit_index_change,markov_credit_index_change,markov_implied_correction,scenario_credit_index_change,label
+OTHER_CAMPAIGN,CAMP_19530182,0.1,1.0,-0.07121710689330493,-0.06956285541895596,0.0016542514743489722,-0.06956285541895596,"Illustrative attribution-credit index, not a forecast"
+OTHER_CAMPAIGN,CAMP_19530182,0.1,0.5,-0.07121710689330493,-0.06956285541895596,0.0016542514743489722,-0.07038998115613045,"Illustrative attribution-credit index, not a forecast"
+OTHER_CAMPAIGN,CAMP_19530182,0.1,0.25,-0.07121710689330493,-0.06956285541895596,0.0016542514743489722,-0.0708035440247177,"Illustrative attribution-credit index, not a forecast"

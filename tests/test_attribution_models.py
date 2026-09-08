@@ -65,6 +65,19 @@ def test_second_order_reports_path_and_conversion_backoff(
     assert result.credit_shares.sum() == pytest.approx(1.0)
 
 
+def test_second_order_backoff_maps_channel_transitions_to_context_states() -> None:
+    journeys = [
+        Journey("u1", ("A", "B", "C"), (0, 1, 2), "Conversion", 3),
+        Journey("u2", ("B", "A"), (0, 1), "Null"),
+        Journey("u3", ("A", "B"), (0, 1), "Conversion", 2),
+    ]
+
+    result = markov_attribution(journeys, order=2, min_context_count=2)
+
+    assert result.baseline_conversion_probability > 0
+    assert result.credit_shares.sum() == pytest.approx(1.0)
+
+
 def test_invalid_time_decay_and_markov_configuration_are_rejected(
     toy_journeys: list[Journey],
 ) -> None:

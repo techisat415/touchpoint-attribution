@@ -187,7 +187,6 @@ def markov_attribution(
     )
     first_order_counts: dict[str, Counter[State]] = defaultdict(Counter)
     context_counts: dict[State, Counter[State]] = defaultdict(Counter)
-    context_visits: Counter[State] = Counter()
     start_counts: Counter[State] = Counter()
     path_contexts: list[tuple[State, ...]] = []
 
@@ -213,7 +212,6 @@ def markov_attribution(
                     else terminal
                 )
                 context_counts[source][target] += 1
-                context_visits[source] += 1
             path_contexts.append(())
             continue
 
@@ -228,65 +226,22 @@ def markov_attribution(
         for index, source in enumerate(contexts):
             target = contexts[index + 1] if index + 1 < len(contexts) else terminal
             context_counts[source][target] += 1
-            context_visits[source] += 1
         path_contexts.append(contexts)
 
-    backoff_contexts: set[State] = set()
-    if order == 2:
-        backoff_contexts = {
-            context
-            for context, count in context_visits.items()
-            if count < min_context_count
-        }
-
-    transition_counts: dict[State, Counter[State]] = defaultdict(Counter)
-    transition_counts[_START] = start_counts.copy()
-    for state, counts in context_counts.items():
-        if order == 2 and state in backoff_contexts:
-            current_channel = str(state[2])
-            transition_counts[state] = first_order_counts[current_channel].copy()
-        else:
-            transition_counts[state] = counts.copy()
-
-    transient_states = [_START] + sorted(
-        transition_counts.keys() - {_START}, key=repr
+    (
+        baseline_probability,
+        effect_series,
+        credit_shares,
+        backoff_contexts,
+        backoff_transition_fraction,
+    ) = _fit_markov_counts(
+        channels,
+        order,
+        start_counts,
+        context_counts,
+        first_order_counts,
+        min_context_count,
     )
-    transition_matrix = _transition_matrix(transient_states, transition_counts)
-    baseline_probability = _conversion_probability(transition_matrix)
-    if not 0 < baseline_probability <= 1:
-        raise RuntimeError(
-            f"Invalid baseline conversion probability: {baseline_probability}"
-        )
-
-    effects: dict[str, float] = {}
-    for channel in channels:
-        removed_probability = _conversion_probability(
-            _remove_channel(
-                transition_matrix,
-                transient_states,
-                channel,
-                order,
-            )
-        )
-        effect = 1.0 - removed_probability / baseline_probability
-        if effect < -1e-10:
-            raise RuntimeError(
-                f"Removing {channel!r} increased conversion probability "
-                f"(effect={effect})"
-            )
-        effects[channel] = float(max(0.0, effect))
-
-    effect_total = sum(effects.values())
-    if not np.isfinite(effect_total) or effect_total <= 0:
-        raise RuntimeError("Markov removal effects cannot be normalized")
-    effect_series = pd.Series(
-        {channel: effects[channel] for channel in channels},
-        dtype="float64",
-        name="removal_effect",
-    )
-    credit_shares = (effect_series / effect_total).rename("credit_share")
-    if not np.isclose(credit_shares.sum(), 1.0):
-        raise RuntimeError("Markov credit shares do not sum to one")
 
     backoff_path_count = 0
     backoff_conversion_count = 0
@@ -297,17 +252,13 @@ def markov_attribution(
                 if journey.terminal_state == "Conversion":
                     backoff_conversion_count += 1
 
-    total_context_visits = sum(context_visits.values())
-    backed_off_visits = sum(context_visits[state] for state in backoff_contexts)
     return MarkovResult(
         order=order,
         min_context_count=min_context_count,
         baseline_conversion_probability=float(baseline_probability),
         removal_effects=effect_series,
         credit_shares=credit_shares,
-        backoff_transition_fraction=(
-            backed_off_visits / total_context_visits if total_context_visits else 0.0
-        ),
+        backoff_transition_fraction=backoff_transition_fraction,
         backoff_path_fraction=backoff_path_count / path_count,
         backoff_conversion_fraction=(
             backoff_conversion_count / conversion_count
@@ -343,9 +294,117 @@ def _transition_matrix(
     return matrix
 
 
-def _conversion_probability(
+def _fit_markov_counts(
+    channels: list[str],
+    order: int,
+    start_counts: Counter[State],
+    context_counts: dict[State, Counter[State]],
+    first_order_counts: dict[str, Counter[State]],
+    min_context_count: int,
+) -> tuple[float, pd.Series, pd.Series, set[State], float]:
+    context_visits = {
+        state: sum(counts.values()) for state, counts in context_counts.items()
+    }
+    backoff_contexts = {
+        state
+        for state, count in context_visits.items()
+        if order == 2 and count < min_context_count
+    }
+
+    transition_counts: dict[State, Counter[State]] = defaultdict(Counter)
+    transition_counts[_START] = start_counts.copy()
+    for state, counts in context_counts.items():
+        if order == 2 and state in backoff_contexts:
+            transition_counts[state] = _second_order_backoff(
+                str(state[2]), first_order_counts[str(state[2])]
+            )
+        else:
+            transition_counts[state] = counts.copy()
+
+    transient_states = [_START] + sorted(
+        transition_counts.keys() - {_START}, key=repr
+    )
+    transition_matrix = _transition_matrix(transient_states, transition_counts)
+    fundamental, conversion_probabilities = _fundamental_matrix(
+        transition_matrix
+    )
+    state_index = {state: index for index, state in enumerate(transient_states)}
+    conversion_from_state = fundamental @ conversion_probabilities
+    baseline_probability = float(conversion_from_state[state_index[_START]])
+    if not 0 < baseline_probability <= 1:
+        raise RuntimeError(
+            f"Invalid baseline conversion probability: {baseline_probability}"
+        )
+
+    effects: dict[str, float] = {}
+    for channel in channels:
+        channel_states = [
+            state
+            for state in transient_states
+            if (
+                state[0] == "CHANNEL" and state[1] == channel
+                if order == 1
+                else state[0] == "CONTEXT" and state[2] == channel
+            )
+        ]
+        indices = [state_index[state] for state in channel_states]
+        submatrix = fundamental[np.ix_(indices, indices)]
+        expected_visits_from_start = fundamental[state_index[_START], indices]
+        first_entry_probabilities = np.linalg.solve(
+            submatrix.T, expected_visits_from_start
+        )
+        lost_conversion_probability = float(
+            first_entry_probabilities @ conversion_from_state[indices]
+        )
+        effect = lost_conversion_probability / baseline_probability
+        if effect < -1e-10:
+            raise RuntimeError(
+                f"Removing {channel!r} increased conversion probability "
+                f"(effect={effect})"
+            )
+        effects[channel] = float(max(0.0, effect))
+
+    effect_total = sum(effects.values())
+    if not np.isfinite(effect_total) or effect_total <= 0:
+        raise RuntimeError("Markov removal effects cannot be normalized")
+    effect_series = pd.Series(
+        {channel: effects[channel] for channel in channels},
+        dtype="float64",
+        name="removal_effect",
+    )
+    credit_shares = (effect_series / effect_total).rename("credit_share")
+    if not np.isclose(credit_shares.sum(), 1.0):
+        raise RuntimeError("Markov credit shares do not sum to one")
+
+    total_visits = sum(context_visits.values())
+    backed_off_visits = sum(context_visits[state] for state in backoff_contexts)
+    transition_fraction = backed_off_visits / total_visits if total_visits else 0.0
+    return (
+        baseline_probability,
+        effect_series,
+        credit_shares,
+        backoff_contexts,
+        transition_fraction,
+    )
+
+
+def _second_order_backoff(
+    current_channel: str,
+    first_order_distribution: Counter[State],
+) -> Counter[State]:
+    backed_off: Counter[State] = Counter()
+    for next_state, count in first_order_distribution.items():
+        if next_state[0] == "CHANNEL":
+            target = _context_state(current_channel, str(next_state[1]))
+        else:
+            target = next_state
+        backed_off[target] += count
+    return backed_off
+
+
+def _fundamental_matrix(
     transition_matrix: dict[State, dict[State, float]],
-) -> float:
+) -> tuple[np.ndarray, np.ndarray]:
     transient_states = list(transition_matrix)
     state_index = {state: index for index, state in enumerate(transient_states)}
     q = np.zeros((len(transient_states), len(transient_states)), dtype=float)
@@ -362,42 +421,10 @@ def _conversion_probability(
                 q[source_index, state_index[target]] += probability
 
     try:
-        absorption = np.linalg.solve(
+        fundamental = np.linalg.solve(
             np.eye(len(transient_states), dtype=float) - q,
-            conversion_probabilities,
+            np.eye(len(transient_states), dtype=float),
         )
     except np.linalg.LinAlgError as error:
         raise RuntimeError("Markov chain does not have a solvable absorbing system") from error
-    return float(absorption[state_index[_START]])
-
-
-def _remove_channel(
-    transition_matrix: dict[State, dict[State, float]],
-    transient_states: list[State],
-    channel: str,
-    order: int,
-) -> dict[State, dict[State, float]]:
-    """Reroute arrivals at a removed channel to Null."""
-    removed_state = (
-        lambda state: state[0] == "CHANNEL" and state[1] == channel
-        if order == 1
-        else state[0] == "CONTEXT" and state[2] == channel
-    )
-    modified: dict[State, dict[State, float]] = {}
-    for source in transient_states:
-        if removed_state(source):
-            modified[source] = {_NULL: 1.0}
-            continue
-        redirected: Counter[State] = Counter()
-        for target, probability in transition_matrix[source].items():
-            if target in transition_matrix and removed_state(target):
-                redirected[_NULL] += probability
-            else:
-                redirected[target] += probability
-        row_total = sum(redirected.values())
-        if not np.isclose(row_total, 1.0):
-            raise RuntimeError(
-                f"Channel removal changed transition mass for state {source!r}"
-            )
-        modified[source] = dict(redirected)
-    return modified
+    return fundamental, conversion_probabilities
