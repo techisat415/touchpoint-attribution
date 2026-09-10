@@ -12,15 +12,15 @@ Last-click (last-touch) attribution assigns 100% of conversion credit to the fin
 ## 2. Journey Definition
 - **Unit of Sequence**: Ordered sequence of qualifying touchpoints per user (`uid`), sorted by `timestamp` ascending (with deterministic tie-breaking).
 - **Touchpoint State & Consecutive Deduplication**:
-  - Primary channel proxy is `campaign` mapped to the top-$K$ campaigns by volume (`[K TBD in Phase 2]`) plus `OTHER_CAMPAIGN`, evaluated primarily on click events (`click = 1`), with an all-impression (`click in {0, 1}`) sensitivity variant.
-  - **Consecutive self-loops**: In the primary Markov pipeline, consecutive identical campaigns are collapsed (`A -> A -> B` becomes `A -> B`) so transition probabilities measure cross-campaign movement rather than repeat-click loops. Full uncollapsed timestamps and counts are preserved for heuristic attribution (Linear and Time-Decay), and uncollapsed Markov sequences are tested as a Phase 5 sensitivity check.
+  - Primary channel proxy is `campaign`, with the 20 most frequent click campaigns kept individually and remaining campaigns grouped into `OTHER_CAMPAIGN` (21 proxies total). The primary touchpoints are clicks (`click = 1`); all-impression attribution is not included in this study.
+  - **Consecutive self-loops**: In the Markov pipeline, consecutive identical campaigns are collapsed (`A -> A -> B` becomes `A -> B`) so transition probabilities measure cross-campaign movement rather than repeat-click loops. Full uncollapsed timestamps and counts are preserved for heuristic attribution (Linear and Time-Decay). Uncollapsed Markov paths are not part of the sensitivity analysis.
 - **Converting Journeys (Non-Overlapping Boundaries)**:
   - A user (`uid`) can have multiple distinct conversions (`conversion_id != -1`) over the 30-day window. To prevent double-counting early touchpoints across overlapping lookback windows, converting journeys are bounded strictly by the preceding conversion:
     $$\max\!\big(t^{(k)} - W,\ t^{(k-1)}\big) < \text{timestamp} \le t^{(k)} \quad (\text{and } \ge t^{(1)} - W \text{ for } k = 1)$$
     where $t^{(k)}$ is the `conversion_timestamp` of conversion $k$ (with deterministic `conversion_id` tie-breaking if two conversions share a timestamp). Each sequence terminates in the absorbing state **`Conversion`**.
 - **Zero-Touch & `attribution == 0` Conversions**:
   - Rows with `conversion = 1` and `attribution = 0` that *do* have $\ge 1$ qualifying click inside the window are **retained** so attribution is not pre-filtered by Criteo's legacy last-click flag.
-  - Journeys must contain **$\ge 1$ qualifying touchpoint** inside the window to enter attribution modeling. Conversions with zero qualifying clicks in the window (e.g., view-through-only conversions under the click-only spec) are logged explicitly in the Phase 2 SQL reconciliation funnel and excluded from click-only attribution (preventing empty-path `NaN` division in Last-Touch/Linear baselines), while appearing in the all-impression sensitivity run.
+  - Journeys must contain **$\ge 1$ qualifying click** inside the window to enter attribution modeling. Conversions with no qualifying click in the window are logged in the SQL reconciliation funnel and excluded from click-only attribution; no all-impression sensitivity run is included.
 - **Non-Converting Journeys (`Null` State)**: Touchpoint sequences with no conversion within window $W$ (including post-conversion events that do not lead to a subsequent conversion) terminate in the absorbing state **`Null`**. Including non-converting paths is required so Markov transition probabilities reflect observed conversion vs. drop-off rates.
 
 ---
@@ -31,7 +31,7 @@ Last-click (last-touch) attribution assigns 100% of conversion credit to the fin
   - *Sensitivity*: All pipeline and attribution outputs will be re-run under **$W \in \{7\text{ days}, 14\text{ days}, 30\text{ days}\}$** to measure which channel shares and rank conclusions are robust vs. window-sensitive.
 - **Right-Censoring (End-of-Window Handling)**:
   - Because Criteo stops logging new impressions/clicks at $T_{\max}$ (~30.9 days) while following conversions up to 30 days post-impression, journeys whose final touchpoint falls in `(T_max - W, T_max]` lack a complete post-touch impression observation window. Crucially, dropping only tail `Null` journeys while retaining tail `Conversion` journeys would asymmetrically inflate conversion rates.
-  - *Primary rule*: Apply right-censoring **symmetrically**—exclude both `Conversion` and `Null` journeys whose `last_touch_ts > T_max - W` when `exclude_censored = true` (leaving a clean, uncensored cohort), and test `exclude_censored = false` (using Criteo's full 30-day post-impression conversion follow-up, also required for $W = 30\text{d}$) in Phase 5 sensitivity.
+  - *Primary rule*: Apply right-censoring **symmetrically**—exclude both `Conversion` and `Null` journeys whose `last_touch_ts > T_max - W` when `exclude_censored = true` (leaving a clean, uncensored cohort). Sensitivity checks compare 7-, 14-, and 30-day windows, include censored journeys at 14 days, and use the full available follow-up for the 30-day variant.
 - **Left-Censoring**: Events prior to `timestamp = 0` are unobserved (confirmed by `time_since_last_click >= 0` on early rows); early journeys may therefore have truncated prefixes.
 
 ---
@@ -48,7 +48,7 @@ Last-click (last-touch) attribution assigns 100% of conversion credit to the fin
    - Channel removal effect for channel $c$ zeros column $c$ of $Q$ (rerouting all incoming transition mass into $c$ to `Null`), recomputes baseline conversion probability from `Start` ($B_{-c}[\text{Start}, \text{Conversion}]$), and normalizes $1 - P_{-c}(\text{Conv}) / P_{\text{base}}(\text{Conv})$ across channels.
 3. **Second-Order Markov Chain (With Explicit Sparsity Backoff)**:
    - Transient states encode `Start`, initial states `(__START__, c_1)`, and context pairs `(prev_campaign, curr_campaign)`.
-   - Context pairs with observation count below threshold $m_{\min}$ back off to the 1st-order transition distribution of `curr_campaign`; the implementation default is `m_min = 50`, and Phase 5 tests threshold sensitivity. The fraction of transitions, paths, and conversions using backoff is reported explicitly.
+   - Context pairs with observation count below threshold $m_{\min}$ back off to the 1st-order transition distribution of `curr_campaign`; the implementation default is `m_min = 50`. Thresholds 10, 25, 50, and 100 are compared, and the fraction of transitions, paths, and conversions using backoff is reported explicitly.
    - **Campaign removal**: Removing campaign $c$ zeros all columns of $Q$ where `curr_campaign == c` (covering `(__START__, c)` and every `(prev, c)` context), routing all incoming transitions to $c$ into `Null` before solving $(I - Q_{-c})^{-1} R$.
 
 ### Up-Front Comparison Metrics

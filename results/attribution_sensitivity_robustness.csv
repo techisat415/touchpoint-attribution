@@ -3,10 +3,10 @@ window_and_censoring,14d_censored_excluded,0.012807310743512046,0
 window_and_censoring,7d_censored_excluded,0.013489819560764671,0
 window_and_censoring,30d_censored_included,0.022339588220930184,0
 window_and_censoring,14d_censored_included,0.01994232288480091,0
-time_decay_half_life_days,1,0.0009714348918551385,1
-time_decay_half_life_days,3,0.0015551239812177098,0
-time_decay_half_life_days,7,0.0019028825983375963,0
-time_decay_half_life_days,14,0.0020576064112060033,0
+time_decay_half_life_days,1,0.0009714348918552496,1
+time_decay_half_life_days,3,0.0015551239812180429,0
+time_decay_half_life_days,7,0.0019028825983379294,0
+time_decay_half_life_days,14,0.0020576064112057812,0
 minimum_context_count,10,0.0023521265162533833,0
 minimum_context_count,25,0.0022549379149671145,0
 minimum_context_count,50,0.0021344031788432805,0

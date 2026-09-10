@@ -12,7 +12,7 @@ Verified directly against the official Hugging Face repository (`criteo/criteo-a
 - **Size & Scale** (per official `README.md` and Hugging Face file metadata):
   - Compressed archive (`criteo_attribution_dataset.tsv.gz`): `653,015,824` bytes (~623 MiB; SHA-256 `94ac7a465564349bc7ba008602211d5990a3c53cc133abc0aadef61ea2391a98`).
   - Uncompressed size: ~2.4 GB (per official `README.md`).
-  - Reported volume in official `README.md`: ~16.5M impressions, ~45K conversions, ~700 campaigns over a 30-day sample of live Criteo display traffic. Exact local row, user, campaign, click, and conversion counts will be verified in Phase 2 (`[TBD in Phase 2]`).
+  - Reported volume in official `README.md`: ~16.5M impressions, ~45K conversions, ~700 campaigns over a 30-day sample of live Criteo display traffic. The local Phase 2 pipeline read 16,468,027 rows, found 5,947,563 clicked impression rows, and retained 1,594,636 eligible journeys after the 14-day click-only and censoring rules. These local analysis counts use the pipeline's journey and reconciliation definitions and are not interchangeable with the official dataset headline counts.
 - **License**: `CC-BY-NC-SA-4.0` (Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International).
 - **Verified Schema (22 tab-separated columns, verified from file header & official `README.md`)**:
 
@@ -58,25 +58,23 @@ Verified directly against the official Hugging Face repository (`criteo/criteo-a
 In the Criteo schema, `campaign` is the closest structural proxy for marketing channel/tactic, while `click` distinguishes active user engagement (`click = 1`) from passive ad exposure (`click = 0`).
 
 1. **Channel Proxy (`channel_proxy`)**:
-   - Raw `campaign` has ~700 distinct anonymized IDs (`[exact count TBD in Phase 2]`). Modeling ~700 states in a second-order Markov chain (`~490,000` possible context pairs) would cause extreme sparsity and uninformative per-channel comparisons.
-   - **Proposed mapping**: Retain the top-$K$ campaigns individually (e.g., $K = 15$ or $K = 20$ selected by click/conversion volume coverage, exact coverage `[TBD in Phase 2]`) and group remaining campaigns into `OTHER_CAMPAIGN`.
+   - Raw `campaign` has roughly 700 distinct anonymized IDs according to the official dataset notes. Modeling all campaigns in a second-order Markov chain would create a sparse state space.
+   - **Implemented mapping**: Retain the 20 highest-volume click campaigns individually and group the rest into `OTHER_CAMPAIGN`, for 21 channel proxies.
    - Note: `cat1`–`cat9` are undisclosed display/publisher context attributes rather than advertiser-controlled marketing levers, so they are used for cohort/funnel segmentation (Phase 3) rather than as primary attribution channels.
 2. **Click vs. Impression Touchpoints**:
-   - **Primary specification (proposed)**: **Click touchpoints (`click = 1`)**, optionally evaluated alongside **All-impression touchpoints (`click in {0, 1}` with consecutive-duplicate collapsing or `IMP`/`CLICK` suffix)** in sensitivity analysis.
+   - **Primary specification**: **Click touchpoints (`click = 1`)**. All-impression attribution is not included in this study.
    - **Why clicks as primary**:
      - Directly comparable to last-click (`last_click` in Criteo's `Experiments.ipynb` is defined over clicks via `click_pos == click_nb - 1`).
      - Avoids inflating path lengths and Markov self-loops with high-frequency unclicked retargeting impressions.
-   - **Why include impressions in sensitivity**: Display advertising often has view-through paths (`conversion = 1` without clicks), and excluding `click = 0` omits upper-funnel display exposures. We will quantify how much credit shifts when view-only impressions are included (`[TBD in Phase 5]`).
+   - **Scope limitation**: Display advertising often has view-through paths (`conversion = 1` without clicks), and excluding `click = 0` omits upper-funnel display exposures. This study does not quantify the credit those impressions might receive.
 3. **Conversion Definition (`conversion = 1` vs `attribution = 1`)**:
    - In Criteo, `conversion = 1` indicates any observed advertiser conversion within 30 days of the impression, while `attribution = 1` indicates the advertiser attributed that conversion to Criteo (typically via Criteo's own last-click rule).
    - **Proposed target**: Use `conversion = 1` (identified uniquely by `conversion_id != -1`) as the journey outcome so that attribution credit is not pre-filtered by the existing last-click `attribution` flag, and examine `attribution = 1` as a comparison/diagnostic check.
 
 ---
 
-## 3. Data Hygiene Checks Planned for Phase 2
-- Exact counts of raw rows, unique `uid`, unique `campaign`, clicks, `conversion = 1` rows, unique `conversion_id`, and `attribution = 1` rows (`[TBD in Phase 2]`).
-- Exact min/max of `timestamp` and `conversion_timestamp` to verify the 30-day boundary and inspect any `conversion_timestamp < timestamp` anomalies or `conversion_id` multi-user collisions.
-- **Multi-conversion boundary check**: Audit users with $> 1$ distinct `conversion_id != -1` (including any same-timestamp ties) and assert that non-overlapping boundaries (`timestamp > prev_conversion_timestamp`) prevent any touchpoint from being assigned to multiple conversions.
-- **Zero-touch & `attribution == 0` accounting**: Track exact counts of `conversion_id`s with $\ge 1$ click vs. $0$ clicks inside the lookback window (view-through/unattributed conversions), ensuring zero-touch conversions are explicitly logged in the row-drop reconciliation funnel and never reach heuristic baselines as empty paths.
-- **Consecutive self-loop accounting**: Measure the fraction of consecutive duplicate campaign transitions (`A -> A`) removed by primary Markov collapsing (`A -> A -> B` $\to$ `A -> B`), while verifying uncollapsed touchpoint timestamps/counts remain intact for Linear and Time-Decay heuristics.
-- Deduplication audit (exact duplicate rows or identical `(uid, timestamp, campaign, click)` collisions) and a step-by-step row-drop reconciliation funnel.
+## 3. Completed Data Hygiene Checks
+- The SQL pipeline read 16,468,027 rows; all passed domain validation and exact-row deduplication (no rows dropped at either step). It identified 5,947,563 qualifying click rows.
+- The final primary cohort contains 1,594,636 journeys: 201,790 converting and 1,392,846 ending in `Null`. The journey-level conversion rate is 12.65%.
+- The pipeline records 438,730 distinct conversion keys and 60,971 keys with no qualifying in-window touchpoint in its reconciliation output. These are counts under the implemented `(uid, conversion_id, conversion_timestamp)` grouping, not a replacement for the official dataset headline count.
+- Journey construction assigns each touchpoint to at most one conversion lookback and checks ordering, terminal-state counts, row reconciliation, and duplicate events. The results and checks are exported in `results/pipeline_reconciliation.csv`, `results/cleaning_funnel.csv`, and `results/quality_checks.csv`.
